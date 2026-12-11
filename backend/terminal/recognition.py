@@ -1,3 +1,5 @@
+from dataclasses import dataclass
+
 import cv2
 import numpy as np
 from fastapi import HTTPException
@@ -11,7 +13,15 @@ from vision_layer.verification import face_verification
 MAX_IMAGE_SIZE = 8 * 1024 * 1024
 
 
-def extract_embedding(image_bytes: bytes) -> np.ndarray:
+@dataclass(frozen=True)
+class FaceCapture:
+    embedding: np.ndarray
+    bbox: tuple[int, int, int, int]
+    frame_width: int
+    frame_height: int
+
+
+def extract_face_capture(image_bytes: bytes) -> FaceCapture:
     if not image_bytes:
         raise HTTPException(status_code=400, detail="The camera frame is empty.")
     if len(image_bytes) > MAX_IMAGE_SIZE:
@@ -42,7 +52,22 @@ def extract_embedding(image_bytes: bytes) -> np.ndarray:
     if not result.is_valid or result.embedding is None:
         raise HTTPException(status_code=422, detail=result.message)
 
-    return result.embedding
+    if detection.bbox is None:
+        raise HTTPException(
+            status_code=422,
+            detail="The detected face boundary is unavailable.",
+        )
+
+    return FaceCapture(
+        embedding=result.embedding,
+        bbox=tuple(int(value) for value in detection.bbox),
+        frame_width=image.shape[1],
+        frame_height=image.shape[0],
+    )
+
+
+def extract_embedding(image_bytes: bytes) -> np.ndarray:
+    return extract_face_capture(image_bytes).embedding
 
 
 def identify_person(embedding: np.ndarray, embedding_rows) -> dict:

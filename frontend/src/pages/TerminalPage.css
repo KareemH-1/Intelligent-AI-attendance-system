@@ -557,6 +557,51 @@
   animation: terminal-confirm-in 220ms ease-out both;
 }
 
+.terminal-face-preview {
+  position: relative;
+  width: 100%;
+  overflow: hidden;
+  background: #0b1524;
+  border: 1px solid rgb(201 216 236 / 22%);
+  border-radius: 12px;
+}
+
+.terminal-face-preview img {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.terminal-face-preview__box {
+  position: absolute;
+  inset: 0;
+  display: block;
+  pointer-events: none;
+}
+
+.terminal-face-preview__box rect {
+  fill: rgb(71 233 154 / 8%);
+  stroke: #47e99a;
+  stroke-width: 4px;
+  vector-effect: non-scaling-stroke;
+}
+
+.terminal-face-preview__name {
+  position: absolute;
+  top: 10px;
+  left: 10px;
+  max-width: calc(100% - 20px);
+  overflow: hidden;
+  padding: 6px 10px;
+  color: #fff;
+  background: #087443;
+  border-radius: 6px;
+  font-size: 13px;
+  font-weight: 750;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 @keyframes terminal-confirm-in {
   from {
     opacity: 0;
@@ -626,6 +671,48 @@
   font-size: 12px;
   line-height: 1.45;
   text-align: center;
+}
+
+.terminal-manual-instructor {
+  display: flex;
+  width: 100%;
+  flex-direction: column;
+  gap: 12px;
+  margin-top: 4px;
+  padding: 14px;
+  background: #172437;
+  border: 1px solid #35465f;
+  border-radius: 12px;
+}
+
+.terminal-manual-instructor label {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  color: #dce7f5;
+  font-size: 13px;
+  font-weight: 650;
+}
+
+.terminal-manual-instructor input {
+  width: 100%;
+  min-height: 44px;
+  padding: 9px 11px;
+  color: #172437;
+  background: #fff;
+  border: 1px solid #aebbd0;
+  border-radius: 7px;
+  font: inherit;
+}
+
+.terminal-manual-instructor input:focus-visible {
+  outline: 3px solid #79a8ff;
+  outline-offset: 2px;
+}
+
+.terminal-manual-instructor .terminal-button {
+  width: 100%;
+  min-height: 48px;
 }
 
 .terminal-attendance-timing {

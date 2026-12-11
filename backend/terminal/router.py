@@ -13,7 +13,13 @@ from auth.security import (
 from database import get_connection
 from terminal.dependencies import get_current_terminal
 from terminal.lifecycle import expire_sessions
-from terminal.recognition import MAX_IMAGE_SIZE, extract_embedding, identify_person
+from terminal.recognition import (
+    MAX_IMAGE_SIZE,
+    FaceCapture,
+    extract_embedding,
+    extract_face_capture,
+    identify_person,
+)
 from terminal.schemas import TerminalLoginRequest
 from vision_layer.embedding_service import embedding_service
 
@@ -34,6 +40,18 @@ def timetable_day(local_date) -> int:
 
 def format_time(value: time) -> str:
     return value.strftime("%H:%M")
+
+
+def face_box_payload(face_capture: FaceCapture) -> dict:
+    x1, y1, x2, y2 = face_capture.bbox
+    return {
+        "x": x1,
+        "y": y1,
+        "width": x2 - x1,
+        "height": y2 - y1,
+        "frame_width": face_capture.frame_width,
+        "frame_height": face_capture.frame_height,
+    }
 
 
 def session_summary(cursor, session_id: int, hall_id: int) -> dict | None:
@@ -98,6 +116,28 @@ def session_summary(cursor, session_id: int, hall_id: int) -> dict | None:
         "instructor_type": row[13],
         "attendance_count": row[15],
     }
+
+
+def get_enrolled_student_embeddings(cursor, offering_id: int):
+    cursor.execute(
+        """
+        SELECT p.person_id, fe.embedding, p.full_name, s.student_id
+        FROM Enrollments e
+        INNER JOIN Students s ON s.student_id = e.student_id
+        INNER JOIN People p ON p.person_id = s.person_id
+        LEFT JOIN UserAccounts ua ON ua.person_id = p.person_id
+        INNER JOIN FaceEmbeddings fe ON fe.person_id = p.person_id
+        WHERE e.offering_id = ?
+          AND (ua.account_id IS NULL OR ua.is_active = 1)
+          AND fe.is_active = 1
+          AND fe.model_name = ?
+          AND fe.embedding_dimension = ?
+        """,
+        offering_id,
+        embedding_service.model_name,
+        embedding_service.expected_dimension,
+    )
+    return cursor.fetchall()
 
 
 def has_unique_violation(error: pyodbc.IntegrityError) -> bool:
@@ -341,7 +381,8 @@ def recognize_session_candidate(
             status_code=413,
             detail="The camera frame exceeds the 8 MB size limit.",
         )
-    live_embedding = extract_embedding(image_bytes)
+    face_capture = extract_face_capture(image_bytes)
+    live_embedding = face_capture.embedding
 
     connection = get_connection()
     try:
@@ -413,26 +454,7 @@ def recognize_session_candidate(
             )
             instructor_rows = cursor.fetchall()
 
-        cursor.execute(
-            """
-            SELECT p.person_id, fe.embedding, p.full_name
-            FROM Enrollments e
-            INNER JOIN Students s ON s.student_id = e.student_id
-            INNER JOIN People p ON p.person_id = s.person_id
-            INNER JOIN UserAccounts ua
-                ON ua.person_id = p.person_id
-               AND ua.is_active = 1
-            INNER JOIN FaceEmbeddings fe ON fe.person_id = p.person_id
-            WHERE e.offering_id = ?
-              AND fe.is_active = 1
-              AND fe.model_name = ?
-              AND fe.embedding_dimension = ?
-            """,
-            session[1],
-            embedding_service.model_name,
-            embedding_service.expected_dimension,
-        )
-        student_rows = cursor.fetchall()
+        student_rows = get_enrolled_student_embeddings(cursor, session[1])
     finally:
         connection.close()
 
@@ -467,6 +489,7 @@ def recognize_session_candidate(
                 "full_name": row[2],
                 "kind": "instructor",
                 "instructor_type": row[3],
+                "face_box": face_box_payload(face_capture),
             }
         }
     if student_match:
@@ -478,6 +501,7 @@ def recognize_session_candidate(
                 "person_id": row[0],
                 "full_name": row[2],
                 "kind": "student",
+                "face_box": face_box_payload(face_capture),
             }
         }
     if not instructor_rows and not student_rows:
@@ -639,16 +663,68 @@ def open_attendance_session(
 @router.post("/sessions/{slot_id}/start", status_code=201)
 def start_session(
     slot_id: int,
-    file: UploadFile = File(...),
+    file: UploadFile | None = File(default=None),
+    lecturer_id: str | None = Form(default=None),
+    password: str | None = Form(default=None),
     terminal: dict = Depends(get_current_terminal),
 ):
-    image_bytes = file.file.read(MAX_IMAGE_SIZE + 1)
-    if len(image_bytes) > MAX_IMAGE_SIZE:
-        raise HTTPException(
-            status_code=413,
-            detail="The camera frame exceeds the 8 MB size limit.",
+    live_embedding = None
+    authenticated_person_id = None
+    if file is not None:
+        image_bytes = file.file.read(MAX_IMAGE_SIZE + 1)
+        if len(image_bytes) > MAX_IMAGE_SIZE:
+            raise HTTPException(
+                status_code=413,
+                detail="The camera frame exceeds the 8 MB size limit.",
+            )
+        live_embedding = extract_embedding(image_bytes)
+    elif lecturer_id and password:
+        connection = get_connection()
+        try:
+            cursor = connection.cursor()
+            identifier = lecturer_id.strip()
+            cursor.execute(
+                """
+                SELECT TOP (2)
+                    p.person_id,
+                    ua.password_hash,
+                    ua.is_active,
+                    r.role_name,
+                    i.instructor_type
+                FROM Instructors i
+                INNER JOIN People p ON p.person_id = i.person_id
+                INNER JOIN UserAccounts ua ON ua.person_id = p.person_id
+                INNER JOIN Roles r ON r.role_id = ua.role_id
+                WHERE p.university_id = ? OR ua.username = ?
+                """,
+                identifier,
+                identifier,
+            )
+            credential_rows = cursor.fetchall()
+        finally:
+            connection.close()
+
+        account = credential_rows[0] if len(credential_rows) == 1 else None
+        password_hash = (
+            account[1] if account is not None else DUMMY_PASSWORD_HASH
         )
-    live_embedding = extract_embedding(image_bytes)
+        password_matches = verify_password(password, password_hash)
+        if (
+            account is None
+            or not account[2]
+            or account[3] != account[4]
+            or not password_matches
+        ):
+            raise HTTPException(
+                status_code=403,
+                detail="Instructor ID or password is incorrect.",
+            )
+        authenticated_person_id = int(account[0])
+    else:
+        raise HTTPException(
+            status_code=400,
+            detail="Provide a camera frame or lecturer ID and password.",
+        )
 
     connection = get_connection()
     try:
@@ -736,31 +812,39 @@ def start_session(
                 detail="The scheduled instructor account is inactive.",
             )
 
-        cursor.execute(
-            """
-            SELECT p.person_id, fe.embedding
-            FROM Instructors i
-            INNER JOIN People p ON p.person_id = i.person_id
-            INNER JOIN UserAccounts ua
-                ON ua.person_id = p.person_id
-               AND ua.is_active = 1
-            INNER JOIN FaceEmbeddings fe ON fe.person_id = p.person_id
-            WHERE fe.is_active = 1
-              AND fe.model_name = ?
-              AND fe.embedding_dimension = ?
-            """,
-            embedding_service.model_name,
-            embedding_service.expected_dimension,
-        )
-        instructor_embeddings = cursor.fetchall()
+        instructor_embeddings = []
+        if live_embedding is not None:
+            cursor.execute(
+                """
+                SELECT p.person_id, fe.embedding
+                FROM Instructors i
+                INNER JOIN People p ON p.person_id = i.person_id
+                INNER JOIN UserAccounts ua
+                    ON ua.person_id = p.person_id
+                   AND ua.is_active = 1
+                INNER JOIN FaceEmbeddings fe ON fe.person_id = p.person_id
+                WHERE fe.is_active = 1
+                  AND fe.model_name = ?
+                  AND fe.embedding_dimension = ?
+                """,
+                embedding_service.model_name,
+                embedding_service.expected_dimension,
+            )
+            instructor_embeddings = cursor.fetchall()
     finally:
         connection.close()
 
-    matched = identify_person(live_embedding, instructor_embeddings)
-    if matched["person_id"] != slot[10]:
+    if live_embedding is not None:
+        matched = identify_person(live_embedding, instructor_embeddings)
+        authenticated_person_id = matched["person_id"]
+    if authenticated_person_id != slot[10]:
         raise HTTPException(
             status_code=403,
-            detail="The recognized instructor is not assigned to this lecture.",
+            detail=(
+                "The authenticated instructor is not assigned to this lecture."
+                if file is None
+                else "The recognized instructor is not assigned to this lecture."
+            ),
         )
 
     connection = get_connection()
@@ -1031,31 +1115,12 @@ def record_student_attendance(
                 detail="Attendance is not open for this lecture.",
             )
 
-        cursor.execute(
-            """
-            SELECT s.student_id, p.person_id, fe.embedding, p.full_name
-            FROM Enrollments e
-            INNER JOIN Students s ON s.student_id = e.student_id
-            INNER JOIN People p ON p.person_id = s.person_id
-            INNER JOIN UserAccounts ua
-                ON ua.person_id = p.person_id
-               AND ua.is_active = 1
-            INNER JOIN FaceEmbeddings fe ON fe.person_id = p.person_id
-            WHERE e.offering_id = ?
-              AND fe.is_active = 1
-              AND fe.model_name = ?
-              AND fe.embedding_dimension = ?
-            """,
-            session[1],
-            embedding_service.model_name,
-            embedding_service.expected_dimension,
-        )
-        student_rows = cursor.fetchall()
+        student_rows = get_enrolled_student_embeddings(cursor, session[1])
     finally:
         connection.close()
 
     matched = identify_person(live_embedding, [
-        (row[1], row[2]) for row in student_rows
+        (row[0], row[1]) for row in student_rows
     ])
     if matched["person_id"] != expected_person_id:
         raise HTTPException(
@@ -1063,7 +1128,7 @@ def record_student_attendance(
             detail="The face changed during confirmation. Please retry the check-in.",
         )
     matched_student = next(
-        (row for row in student_rows if row[1] == matched["person_id"]),
+        (row for row in student_rows if row[0] == matched["person_id"]),
         None,
     )
     if matched_student is None:
@@ -1115,7 +1180,7 @@ def record_student_attendance(
             WHERE session_id = ? AND student_id = ?
             """,
             session_id,
-            matched_student[0],
+            matched_student[3],
         )
         if cursor.fetchone() is not None:
             raise HTTPException(
@@ -1129,7 +1194,7 @@ def record_student_attendance(
             FROM Enrollments
             WHERE student_id = ? AND offering_id = ?
             """,
-            matched_student[0],
+            matched_student[3],
             current_session[4],
         )
         if cursor.fetchone() is None:
@@ -1180,7 +1245,7 @@ def record_student_attendance(
             VALUES (?, ?, ?, ?)
             """,
             session_id,
-            matched_student[0],
+            matched_student[3],
             local_now,
             attendance_status,
         )
@@ -1193,7 +1258,7 @@ def record_student_attendance(
         connection.commit()
         return {
             "attendance_id": attendance_id,
-            "student_name": matched_student[3],
+            "student_name": matched_student[2],
             "attendance_status": attendance_status,
             "attendance_count": attendance_count,
             "message": (

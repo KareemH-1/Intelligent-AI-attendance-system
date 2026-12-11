@@ -75,6 +75,10 @@ export default function TerminalPage() {
   const [cameraError, setCameraError] = useState("");
   const [scanMessage, setScanMessage] = useState("");
   const [faceCandidate, setFaceCandidate] = useState(null);
+  const [scanPaused, setScanPaused] = useState(false);
+  const [manualInstructorFormOpen, setManualInstructorFormOpen] = useState(false);
+  const [manualInstructorId, setManualInstructorId] = useState("");
+  const [manualInstructorPassword, setManualInstructorPassword] = useState("");
   const [detecting, setDetecting] = useState(false);
   const [actionLoading, setActionLoading] = useState(false);
   const [endConfirmation, setEndConfirmation] = useState(false);
@@ -102,6 +106,13 @@ export default function TerminalPage() {
     const timeoutId = setTimeout(() => setFeedback(null), 8000);
     return () => clearTimeout(timeoutId);
   }, [feedback]);
+
+  useEffect(() => {
+    const previewUrl = faceCandidate?.previewUrl;
+    return () => {
+      if (previewUrl) URL.revokeObjectURL(previewUrl);
+    };
+  }, [faceCandidate]);
 
   const stopCamera = useCallback(() => {
     cameraAttemptRef.current += 1;
@@ -306,6 +317,10 @@ export default function TerminalPage() {
     if (previousSessionIdRef.current === activeSessionId) return;
     previousSessionIdRef.current = activeSessionId ?? null;
     setFaceCandidate(null);
+    setScanPaused(false);
+    setManualInstructorFormOpen(false);
+    setManualInstructorId("");
+    setManualInstructorPassword("");
     setScanMessage("");
     setEndConfirmation(false);
   }, [activeSessionId]);
@@ -513,14 +528,33 @@ export default function TerminalPage() {
         formData,
         { headers: { "Content-Type": undefined } },
       );
-      return response.data.candidate;
+      return response.data.candidate
+        ? { candidate: response.data.candidate, frame: blob }
+        : null;
     } finally {
       recognitionInFlightRef.current = false;
     }
   }, [activeSessionId, cameraReady, captureFrame]);
 
+  const showFaceCandidate = useCallback((recognition) => {
+    if (!recognition?.candidate) return;
+    setFaceCandidate({
+      ...recognition.candidate,
+      previewUrl: URL.createObjectURL(recognition.frame),
+    });
+    setScanPaused(true);
+  }, []);
+
   useEffect(() => {
-    if (!terminal || !activeSessionId || !cameraReady || faceCandidate) return undefined;
+    if (
+      !terminal
+      || !activeSessionId
+      || !cameraReady
+      || faceCandidate
+      || scanPaused
+    ) {
+      return undefined;
+    }
 
     let cancelled = false;
     let timeoutId;
@@ -530,8 +564,9 @@ export default function TerminalPage() {
 
     const scan = async () => {
       try {
-        const candidate = await recognizeSessionFace();
+        const recognition = await recognizeSessionFace();
         if (cancelled) return;
+        const candidate = recognition?.candidate;
 
         if (candidate) {
           const identity = `${candidate.kind}:${candidate.person_id}`;
@@ -541,7 +576,7 @@ export default function TerminalPage() {
           setScanMessage("");
           if (stableFrames >= 3) {
             setFeedback(null);
-            setFaceCandidate(candidate);
+            showFaceCandidate(recognition);
             return;
           }
         } else {
@@ -571,21 +606,30 @@ export default function TerminalPage() {
       cancelled = true;
       clearTimeout(timeoutId);
     };
-  }, [activeSessionId, cameraReady, faceCandidate, recognizeSessionFace, terminal]);
+  }, [
+    activeSessionId,
+    cameraReady,
+    faceCandidate,
+    recognizeSessionFace,
+    scanPaused,
+    showFaceCandidate,
+    terminal,
+  ]);
 
   const handleDetectFace = async () => {
     if (!cameraReady || detecting || actionLoading) return;
     setDetecting(true);
     setFeedback(null);
     setScanMessage("");
+    setScanPaused(false);
     try {
-      const candidate = await recognizeSessionFace();
-      if (candidate) {
+      const recognition = await recognizeSessionFace();
+      if (recognition) {
         setFeedback(null);
-        setFaceCandidate(candidate);
+        showFaceCandidate(recognition);
       } else {
         setScanMessage(
-          "Face detection is already running. Face the camera and hold still for a moment.",
+          "No match yet. Face the camera and hold still for a moment.",
         );
       }
     } catch (error) {
@@ -603,6 +647,7 @@ export default function TerminalPage() {
   const handleRejectCandidate = () => {
     setFeedback(null);
     setFaceCandidate(null);
+    setScanPaused(true);
     setScanMessage(
       "No problem. Face the camera and try again. If it still does not recognize you, ask staff for manual attendance.",
     );
@@ -660,7 +705,6 @@ export default function TerminalPage() {
           message: `${response.data.student_name}: ${response.data.message}`,
         });
       }
-      setFaceCandidate(null);
       setScanMessage("");
     } catch (error) {
       setFeedback({
@@ -669,6 +713,55 @@ export default function TerminalPage() {
         message: getErrorMessage(
           error,
           "Face verification did not match. Retry or ask staff for manual attendance.",
+        ),
+      });
+    } finally {
+      setActionLoading(false);
+      setFaceCandidate(null);
+      setScanPaused(true);
+    }
+  };
+
+  const handleManualInstructorCheckIn = async (event) => {
+    event.preventDefault();
+    if (
+      !activeSession
+      || activeSession.session_status !== "Scheduled"
+      || actionLoading
+    ) {
+      return;
+    }
+
+    const formData = new FormData();
+    formData.append("lecturer_id", manualInstructorId.trim());
+    formData.append("password", manualInstructorPassword);
+
+    setActionLoading(true);
+    setFeedback(null);
+    try {
+      const response = await terminalApi.post(
+        `/terminal/sessions/${activeSession.slot_id}/start`,
+        formData,
+        { headers: { "Content-Type": undefined } },
+      );
+      syncClock(response.data.session?.local_now);
+      setActiveSession(response.data.session);
+      setManualInstructorFormOpen(false);
+      setManualInstructorId("");
+      setManualInstructorPassword("");
+      setScanPaused(false);
+      setFeedback({
+        type: "success",
+        title: "Lecturer verified",
+        message: `${response.data.session.instructor_type} registered attendance. The lecture has started.`,
+      });
+    } catch (error) {
+      setFeedback({
+        type: "error",
+        title: "Manual lecturer check-in failed",
+        message: getErrorMessage(
+          error,
+          "Could not verify the lecturer ID and password.",
         ),
       });
     } finally {
@@ -850,8 +943,22 @@ export default function TerminalPage() {
                       ) : (
                         <div className="terminal-camera-ready">
                           <span />
-                          Automatic face detection is on
-                          <span>Hold still and look toward the camera.</span>
+                          {manualInstructorFormOpen
+                            ? "Manual lecturer check-in"
+                            : faceCandidate
+                              ? "Face match ready to confirm"
+                              : scanPaused
+                                ? "Ready to scan again"
+                                : "Automatic face detection is on"}
+                          <span>
+                            {manualInstructorFormOpen
+                              ? "Enter the assigned lecturer credentials."
+                              : faceCandidate
+                                ? "Review the captured face and confirm below."
+                                : scanPaused
+                                  ? "Tap Detect face when the next person is ready."
+                                  : "Hold still and look toward the camera."}
+                          </span>
                         </div>
                       )}
                     </section>
@@ -862,6 +969,31 @@ export default function TerminalPage() {
                         aria-labelledby="terminal-confirmation-title"
                       >
                         <span className="terminal-guidance__eyebrow">FACE MATCH FOUND</span>
+                        <div className="terminal-face-preview">
+                          <img
+                            src={faceCandidate.previewUrl}
+                            alt={`Captured face matched to ${faceCandidate.full_name}`}
+                          />
+                          {faceCandidate.face_box && (
+                            <svg
+                              className="terminal-face-preview__box"
+                              viewBox={`0 0 ${faceCandidate.face_box.frame_width} ${faceCandidate.face_box.frame_height}`}
+                              preserveAspectRatio="none"
+                              aria-hidden="true"
+                            >
+                              <rect
+                                x={faceCandidate.face_box.x}
+                                y={faceCandidate.face_box.y}
+                                width={faceCandidate.face_box.width}
+                                height={faceCandidate.face_box.height}
+                                rx="4"
+                              />
+                            </svg>
+                          )}
+                          <span className="terminal-face-preview__name">
+                            {faceCandidate.full_name}
+                          </span>
+                        </div>
                         <h2 id="terminal-confirmation-title">Are you {faceCandidate.full_name}?</h2>
                         <p>
                           {faceCandidate.kind === "instructor"
@@ -897,10 +1029,18 @@ export default function TerminalPage() {
                       </aside>
                     ) : (
                       <aside className="terminal-guidance">
-                        <span className="terminal-guidance__eyebrow">ATTENDANCE</span>
-                        <h2>Step in to check in</h2>
+                        <span className="terminal-guidance__eyebrow">
+                          {waitingForInstructor ? "LECTURER CHECK-IN" : "ATTENDANCE"}
+                        </span>
+                        <h2>
+                          {waitingForInstructor
+                            ? "Start your lecture"
+                            : "Step in to check in"}
+                        </h2>
                         <p>
-                          Face the camera and hold still. We’ll confirm your identity before recording attendance.
+                          {waitingForInstructor
+                            ? "The assigned lecturer can verify by face or use their ID and password."
+                            : "Face the camera and hold still. We’ll confirm your identity before recording attendance."}
                         </p>
                         {attendanceTiming && (
                           <div className={`terminal-attendance-timing${attendanceTiming.isLate ? " terminal-attendance-timing--late" : ""}`}>
@@ -914,18 +1054,83 @@ export default function TerminalPage() {
                             </span>
                           </div>
                         )}
-                        <button
-                          type="button"
-                          className="terminal-button terminal-button--primary terminal-checkin-button"
-                          onClick={handleDetectFace}
-                          disabled={!cameraReady || detecting || actionLoading}
-                        >
-                          <Camera size={19} />
-                          {detecting ? "Detecting face…" : "Detect face"}
-                        </button>
-                        <p className="terminal-manual-help">
-                          Can’t check in? Ask staff to record your attendance manually.
-                        </p>
+                        {!manualInstructorFormOpen && (
+                          <button
+                            type="button"
+                            className="terminal-button terminal-button--primary terminal-checkin-button"
+                            onClick={handleDetectFace}
+                            disabled={!cameraReady || detecting || actionLoading}
+                          >
+                            <Camera size={19} />
+                            {detecting ? "Detecting face…" : "Detect face"}
+                          </button>
+                        )}
+                        {waitingForInstructor && !manualInstructorFormOpen && (
+                          <button
+                            type="button"
+                            className="terminal-button terminal-button--secondary terminal-checkin-button"
+                            onClick={() => {
+                              setManualInstructorFormOpen(true);
+                              setScanPaused(true);
+                              setScanMessage("");
+                            }}
+                            disabled={actionLoading}
+                          >
+                            Check in with instructor ID and password
+                          </button>
+                        )}
+                        {manualInstructorFormOpen && waitingForInstructor && (
+                          <form
+                            className="terminal-manual-instructor"
+                            onSubmit={handleManualInstructorCheckIn}
+                          >
+                            <label>
+                              Lecturer ID or username
+                              <input
+                                type="text"
+                                autoComplete="username"
+                                value={manualInstructorId}
+                                onChange={(event) => setManualInstructorId(event.target.value)}
+                                required
+                              />
+                            </label>
+                            <label>
+                              Password
+                              <input
+                                type="password"
+                                autoComplete="current-password"
+                                value={manualInstructorPassword}
+                                onChange={(event) => setManualInstructorPassword(event.target.value)}
+                                required
+                              />
+                            </label>
+                            <button
+                              type="submit"
+                              className="terminal-button terminal-button--primary"
+                              disabled={actionLoading}
+                            >
+                              {actionLoading ? "Verifying…" : "Verify and start lecture"}
+                            </button>
+                            <button
+                              type="button"
+                              className="terminal-button terminal-button--secondary"
+                              onClick={() => {
+                                setManualInstructorFormOpen(false);
+                                setManualInstructorId("");
+                                setManualInstructorPassword("");
+                                setScanPaused(false);
+                              }}
+                              disabled={actionLoading}
+                            >
+                              Cancel
+                            </button>
+                          </form>
+                        )}
+                        {!waitingForInstructor && (
+                          <p className="terminal-manual-help">
+                            Can’t check in? Ask staff to record your attendance manually.
+                          </p>
+                        )}
                         {!waitingForInstructor && (
                           endConfirmation ? (
                             <div className="terminal-end-confirm">
