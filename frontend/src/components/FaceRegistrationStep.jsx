@@ -24,6 +24,59 @@ const POSES = [
   { id: "DOWN", label: "Look slightly downward" },
 ];
 
+function getCameraErrorMessage(error) {
+  if (!window.isSecureContext) {
+    return "Camera access requires HTTPS or localhost. Open this page using a secure connection.";
+  }
+
+  switch (error?.name) {
+    case "NotAllowedError":
+    case "SecurityError":
+      return "Camera access was blocked. Allow camera permission in your browser settings, then try again.";
+    case "NotFoundError":
+      return "No camera was found. Connect a camera and try again.";
+    case "NotReadableError":
+      return "The camera is unavailable or being used by another app. Close other apps using it and try again.";
+    case "OverconstrainedError":
+      return "The camera could not provide a supported video mode. Try another camera.";
+    case "AbortError":
+      return "Camera startup was interrupted. Try again.";
+    default:
+      return error?.message || "Could not start the camera. Check its connection and permissions, then try again.";
+  }
+}
+
+function waitForVideoFrame(video) {
+  if (video.readyState >= 2 && video.videoWidth > 0) {
+    return Promise.resolve();
+  }
+
+  return new Promise((resolve, reject) => {
+    const cleanup = () => {
+      clearTimeout(timeoutId);
+      video.removeEventListener("loadeddata", handleLoadedData);
+      video.removeEventListener("error", handleError);
+    };
+    const handleLoadedData = () => {
+      if (video.videoWidth > 0 && video.videoHeight > 0) {
+        cleanup();
+        resolve();
+      }
+    };
+    const handleError = () => {
+      cleanup();
+      reject(new Error("The camera preview could not be loaded."));
+    };
+    const timeoutId = setTimeout(() => {
+      cleanup();
+      reject(new Error("The camera preview did not start in time."));
+    }, 10000);
+
+    video.addEventListener("loadeddata", handleLoadedData);
+    video.addEventListener("error", handleError);
+  });
+}
+
 export default function FaceRegistrationStep({
   personId,
   studentName,
@@ -36,13 +89,17 @@ export default function FaceRegistrationStep({
   const canvasRef = useRef(null);
   const streamRef = useRef(null);
   const sessionIdRef = useRef(null);
+  const lifecycleRef = useRef(0);
+  const cameraAttemptRef = useRef(0);
   const activeRef = useRef(true);
   const savedRef = useRef(false);
   const completeRef = useRef(false);
 
+  const [initializationAttempt, setInitializationAttempt] = useState(0);
   const [captureVersion, setCaptureVersion] = useState(0);
   const [sessionId, setSessionId] = useState(null);
   const [cameraReady, setCameraReady] = useState(false);
+  const [cameraStarting, setCameraStarting] = useState(false);
   const [currentPose, setCurrentPose] = useState("FRONT");
   const [instruction, setInstruction] = useState("");
 
@@ -70,6 +127,7 @@ export default function FaceRegistrationStep({
   const [identityVerification, setIdentityVerification] = useState(null);
 
   const stopCamera = useCallback(() => {
+    cameraAttemptRef.current += 1;
     if (streamRef.current) {
       streamRef.current.getTracks().forEach((track) => track.stop());
       streamRef.current = null;
@@ -80,7 +138,93 @@ export default function FaceRegistrationStep({
     }
 
     setCameraReady(false);
+    setCameraStarting(false);
   }, []);
+
+  const connectCamera = useCallback(async () => {
+    stopCamera();
+    const attempt = ++cameraAttemptRef.current;
+    setCameraStarting(true);
+    setError("");
+
+    let stream;
+    try {
+      if (!window.isSecureContext) {
+        throw new Error(
+          "Camera access requires HTTPS or localhost. Open this page using a secure connection.",
+        );
+      }
+
+      if (!navigator.mediaDevices?.getUserMedia) {
+        throw new Error(
+          "This browser does not support camera access. Use a current browser over HTTPS or localhost.",
+        );
+      }
+
+      stream = await navigator.mediaDevices.getUserMedia({
+        audio: false,
+        video: {
+          facingMode: { ideal: "user" },
+          width: { ideal: 640 },
+          height: { ideal: 480 },
+        },
+      });
+
+      if (cameraAttemptRef.current !== attempt) {
+        stream.getTracks().forEach((track) => track.stop());
+        return;
+      }
+
+      const video = videoRef.current;
+      const videoTrack = stream.getVideoTracks()[0];
+
+      if (!video || !videoTrack) {
+        throw new Error("The camera preview could not be initialized.");
+      }
+
+      streamRef.current = stream;
+      video.srcObject = stream;
+      videoTrack.addEventListener("ended", () => {
+        if (cameraAttemptRef.current !== attempt) {
+          return;
+        }
+
+        streamRef.current = null;
+        if (video.srcObject === stream) {
+          video.srcObject = null;
+        }
+        setCameraReady(false);
+        setError("The camera connection stopped. Check the camera and try again.");
+      }, { once: true });
+
+      await video.play();
+      await waitForVideoFrame(video);
+
+      if (cameraAttemptRef.current === attempt) {
+        setCameraReady(true);
+      } else {
+        stream.getTracks().forEach((track) => track.stop());
+      }
+    } catch (error) {
+      if (cameraAttemptRef.current === attempt) {
+        if (stream) {
+          stream.getTracks().forEach((track) => track.stop());
+        }
+        if (streamRef.current === stream) {
+          streamRef.current = null;
+        }
+        if (videoRef.current?.srcObject === stream) {
+          videoRef.current.srcObject = null;
+        }
+        setCameraReady(false);
+        setError(getCameraErrorMessage(error));
+      }
+    } finally {
+      if (cameraAttemptRef.current === attempt) {
+        setCameraStarting(false);
+      }
+    }
+  }, [stopCamera]);
 
   const verifyIdentity = useCallback(async (activeSessionId) => {
     if (!activeSessionId || !personId) {
@@ -138,6 +282,11 @@ export default function FaceRegistrationStep({
   }, [personId]);
 
   useEffect(() => {
+    const lifecycleId = ++lifecycleRef.current;
+    let cancelled = false;
+    const isCurrent = () =>
+      !cancelled && lifecycleRef.current === lifecycleId;
+
     activeRef.current = true;
 
     const initialize = async () => {
@@ -151,7 +300,7 @@ export default function FaceRegistrationStep({
 
         createdSessionId = sessionResponse.data.session_id;
 
-        if (!activeRef.current) {
+        if (!isCurrent()) {
           await api.delete(`/registration/sessions/${createdSessionId}`);
           return;
         }
@@ -162,42 +311,9 @@ export default function FaceRegistrationStep({
         setInstruction(sessionResponse.data.instruction);
         setProgress(sessionResponse.data.progress);
 
-        if (!navigator.mediaDevices?.getUserMedia) {
-          throw new Error(
-            "Your browser does not support camera access. Please use a modern browser.",
-          );
-        }
-
-        const stream = await navigator.mediaDevices.getUserMedia({
-          audio: false,
-          video: {
-            facingMode: "user",
-            width: { ideal: 640 },
-            height: { ideal: 480 },
-          },
-        });
-
-        if (!activeRef.current) {
-          stream.getTracks().forEach((track) => track.stop());
-          return;
-        }
-
-        streamRef.current = stream;
-
-        const video = videoRef.current;
-
-        if (!video) {
-          throw new Error("Camera preview could not be initialized.");
-        }
-
-        video.srcObject = stream;
-        await video.play();
-
-        if (activeRef.current) {
-          setCameraReady(true);
-        }
+        await connectCamera();
       } catch (err) {
-        if (!activeRef.current) {
+        if (!isCurrent()) {
           return;
         }
 
@@ -210,8 +326,7 @@ export default function FaceRegistrationStep({
         if (createdSessionId) {
           try {
             await api.delete(`/registration/sessions/${createdSessionId}`);
-          } catch {
-          }
+          } catch {}
 
           sessionIdRef.current = null;
           setSessionId(null);
@@ -219,7 +334,7 @@ export default function FaceRegistrationStep({
 
         stopCamera();
       } finally {
-        if (activeRef.current) {
+        if (isCurrent()) {
           setInitializing(false);
         }
       }
@@ -228,6 +343,11 @@ export default function FaceRegistrationStep({
     initialize();
 
     return () => {
+      cancelled = true;
+      if (lifecycleRef.current === lifecycleId) {
+        lifecycleRef.current += 1;
+      }
+      cameraAttemptRef.current += 1;
       activeRef.current = false;
 
       if (streamRef.current) {
@@ -236,12 +356,25 @@ export default function FaceRegistrationStep({
       }
 
       const activeSessionId = sessionIdRef.current;
+      sessionIdRef.current = null;
 
       if (activeSessionId && !savedRef.current) {
         api.delete(`/registration/sessions/${activeSessionId}`).catch(() => {});
       }
     };
-  }, [stopCamera]);
+  }, [connectCamera, initializationAttempt, stopCamera]);
+
+  const handleCameraRetry = () => {
+    if (initializing || cameraStarting) {
+      return;
+    }
+
+    if (sessionIdRef.current) {
+      connectCamera();
+    } else {
+      setInitializationAttempt((attempt) => attempt + 1);
+    }
+  };
 
   useEffect(() => {
     if (!sessionId || !cameraReady) {
@@ -265,9 +398,16 @@ export default function FaceRegistrationStep({
 
         try {
           const context = canvas.getContext("2d");
+          if (!context) {
+            throw new Error("Camera frame processing is unavailable.");
+          }
 
           canvas.width = 640;
           canvas.height = 480;
+          if (!video.videoWidth || !video.videoHeight) {
+            await delay(250);
+            continue;
+          }
 
           context.drawImage(video, 0, 0, canvas.width, canvas.height);
 
@@ -575,8 +715,23 @@ export default function FaceRegistrationStep({
 
             {!initializing && !cameraReady && (
               <div className="face-registration__camera-overlay">
-                <VideoOff size={30} />
-                <span>Camera unavailable</span>
+                {cameraStarting ? (
+                  <LoaderCircle size={28} className="spin" />
+                ) : (
+                  <VideoOff size={30} />
+                )}
+                <span>{cameraStarting ? "Starting camera..." : "Camera unavailable"}</span>
+                {!cameraStarting && (
+                  <button
+                    type="button"
+                    className="btn btn--secondary face-registration__camera-retry"
+                    onClick={handleCameraRetry}
+                    disabled={initializing}
+                  >
+                    <RefreshCw size={15} />
+                    Try camera again
+                  </button>
+                )}
               </div>
             )}
 

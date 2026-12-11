@@ -216,16 +216,22 @@ def update_hall_terminal_status(
     try:
         connection.autocommit = False
         cursor = connection.cursor()
-        terminal_id = ensure_hall_terminal(
-            cursor,
-            hall_id,
-            "ChangeMe123",
-        )
+        cursor.execute("""
+            SELECT terminal_id
+            FROM HallTerminals
+            WHERE hall_id = ?
+        """, hall_id)
+        terminal = cursor.fetchone()
+        if terminal is None:
+            raise HTTPException(
+                status_code=404,
+                detail="Hall terminal is not provisioned. Set a password first.",
+            )
         cursor.execute("""
             UPDATE HallTerminals
             SET is_active = ?
             WHERE terminal_id = ?
-        """, 1 if request.is_active else 0, terminal_id)
+        """, 1 if request.is_active else 0, terminal[0])
         connection.commit()
         return {
             "message": (
@@ -235,6 +241,9 @@ def update_hall_terminal_status(
             ),
             "is_active": request.is_active,
         }
+    except HTTPException:
+        connection.rollback()
+        raise
     finally:
         connection.close()
 
@@ -333,6 +342,34 @@ def delete_hall(hall_id: int):
         connection.autocommit = False
         cursor = connection.cursor()
         cursor.execute("""
+            SELECT hall_id
+            FROM LectureHalls WITH (UPDLOCK, HOLDLOCK)
+            WHERE hall_id = ?
+        """, hall_id)
+        if cursor.fetchone() is None:
+            raise HTTPException(status_code=404, detail="Lecture hall not found.")
+
+        cursor.execute("""
+            DELETE sa
+            FROM StudentAttendance sa
+            INNER JOIN LectureSessions ls ON ls.session_id = sa.session_id
+            INNER JOIN TimetableSlots ts ON ts.slot_id = ls.slot_id
+            WHERE ts.hall_id = ?
+        """, hall_id)
+
+        cursor.execute("""
+            DELETE ls
+            FROM LectureSessions ls
+            INNER JOIN TimetableSlots ts ON ts.slot_id = ls.slot_id
+            WHERE ts.hall_id = ?
+        """, hall_id)
+
+        cursor.execute("""
+            DELETE FROM TimetableSlots
+            WHERE hall_id = ?
+        """, hall_id)
+
+        cursor.execute("""
             DELETE FROM HallTerminals
             WHERE hall_id = ?
         """, hall_id)
@@ -340,15 +377,20 @@ def delete_hall(hall_id: int):
             DELETE FROM LectureHalls
             WHERE hall_id = ?
         """, hall_id)
-        if cursor.rowcount == 0:
-            raise HTTPException(status_code=404, detail="Lecture hall not found.")
         connection.commit()
-        return {"message": "Lecture hall deleted successfully."}
-    except pyodbc.IntegrityError:
+        return {
+            "message": "Lecture hall, terminal, timetable slots, lecture sessions, and attendance records deleted successfully."
+        }
+    except HTTPException:
         connection.rollback()
+        raise
+    except pyodbc.IntegrityError as error:
+        connection.rollback()
+        if "547" not in str(error):
+            raise
         raise HTTPException(
             status_code=409,
-            detail="This hall cannot be deleted because it is referenced by timetable slots or hall terminals.",
-        )
+            detail="The hall has linked records that could not be removed. No data was deleted.",
+        ) from error
     finally:
         connection.close()

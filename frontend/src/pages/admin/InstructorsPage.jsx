@@ -32,6 +32,7 @@ export default function InstructorsPage() {
   const [typeFilter, setTypeFilter] = useState("");
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [deleteInstructor, setDeleteInstructor] = useState(null);
   const [pageError, setPageError] = useState("");
   const [successMessage, setSuccessMessage] = useState("");
   const [modalOpen, setModalOpen] = useState(false);
@@ -214,6 +215,25 @@ export default function InstructorsPage() {
     }
   };
 
+  const handleDeleteInstructor = async () => {
+    if (!deleteInstructor) return;
+    setSaving(true);
+    setPageError("");
+    setSuccessMessage("");
+    try {
+      const response = await api.delete(
+        `/instructors/${deleteInstructor.instructor_id}`,
+      );
+      setSuccessMessage(response.data.message);
+      setDeleteInstructor(null);
+      await loadInstructors(search, typeFilter);
+    } catch (error) {
+      setPageError(getErrorDetail(error, "Unable to delete instructor."));
+    } finally {
+      setSaving(false);
+    }
+  };
+
   const loadAssignmentData = useCallback(async (instructorId, selectedSemester) => {
     if (!selectedSemester) return;
     setAssignmentLoading(true);
@@ -345,6 +365,7 @@ export default function InstructorsPage() {
                     <button type="button" className="btn btn--ghost btn--icon" title="Face registration" onClick={() => openFaceRegistration(instructor)}><Camera size={16} /></button>
                     <button type="button" className="btn btn--ghost btn--icon" title="Course assignments" onClick={() => openAssignments(instructor)}><BookOpen size={16} /></button>
                     <button type="button" className="btn btn--ghost btn--icon" title={instructor.is_active ? "Deactivate" : "Activate"} onClick={() => toggleAccount(instructor)}><Power size={16} /></button>
+                    <button type="button" className="btn btn--danger-ghost btn--icon" title="Delete instructor and related records" onClick={() => setDeleteInstructor(instructor)}><Trash2 size={16} /></button>
                   </div></td>
                 </tr>
               ))}
@@ -392,6 +413,25 @@ export default function InstructorsPage() {
           </div>
           <div className="modal__footer"><button type="button" className="btn btn--secondary" onClick={() => setViewInstructor(null)}>Close</button></div>
         </div></div>
+      )}
+
+      {deleteInstructor && (
+        <div className="modal-backdrop">
+          <div className="modal modal--sm" role="alertdialog" aria-modal="true" aria-labelledby="delete-instructor-title">
+            <div className="modal__header">
+              <h2 className="modal__title" id="delete-instructor-title">Delete Instructor</h2>
+              <button type="button" className="btn btn--ghost btn--icon" onClick={() => setDeleteInstructor(null)} disabled={saving} aria-label="Close dialog"><X size={18} /></button>
+            </div>
+            <div className="modal__body">
+              {pageError && <div className="alert alert--error" role="alert"><div className="alert__body">{pageError}</div></div>}
+              <p>Permanently delete <strong>{deleteInstructor.full_name}</strong>, their course assignments, timetable slots, lecture sessions, attendance history, and face registration? This cannot be undone. Shared person/login records are retained only if linked to a student.</p>
+            </div>
+            <div className="modal__footer">
+              <button type="button" className="btn btn--secondary" onClick={() => setDeleteInstructor(null)} disabled={saving}>Cancel</button>
+              <button type="button" className="btn btn--danger" onClick={handleDeleteInstructor} disabled={saving}>{saving ? "Deleting..." : "Delete Instructor"}</button>
+            </div>
+          </div>
+        </div>
       )}
 
       {assignmentInstructor && (

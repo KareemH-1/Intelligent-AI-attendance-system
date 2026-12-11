@@ -337,7 +337,49 @@ def delete_course_offering(offering_id: int):
     connection = get_connection()
 
     try:
+        connection.autocommit = False
         cursor = connection.cursor()
+        cursor.execute("""
+            SELECT offering_id
+            FROM CourseOfferings WITH (UPDLOCK, HOLDLOCK)
+            WHERE offering_id = ?
+        """, offering_id)
+        if cursor.fetchone() is None:
+            raise HTTPException(
+                status_code=404,
+                detail="Course offering not found.",
+            )
+
+        cursor.execute("""
+            DELETE sa
+            FROM StudentAttendance sa
+            INNER JOIN LectureSessions ls ON ls.session_id = sa.session_id
+            INNER JOIN TimetableSlots ts ON ts.slot_id = ls.slot_id
+            WHERE ts.offering_id = ?
+        """, offering_id)
+
+        cursor.execute("""
+            DELETE ls
+            FROM LectureSessions ls
+            INNER JOIN TimetableSlots ts ON ts.slot_id = ls.slot_id
+            WHERE ts.offering_id = ?
+        """, offering_id)
+
+        cursor.execute("""
+            DELETE FROM TimetableSlots
+            WHERE offering_id = ?
+        """, offering_id)
+
+        cursor.execute("""
+            DELETE FROM InstructorOfferings
+            WHERE offering_id = ?
+        """, offering_id)
+
+        cursor.execute("""
+            DELETE FROM Enrollments
+            WHERE offering_id = ?
+        """, offering_id)
+
         cursor.execute(
             """
             DELETE FROM CourseOfferings
@@ -345,22 +387,20 @@ def delete_course_offering(offering_id: int):
             """,
             offering_id,
         )
-
-        if cursor.rowcount == 0:
-            raise HTTPException(
-                status_code=404,
-                detail="Course offering not found.",
-            )
-
         connection.commit()
-        return {"message": "Course offering removed successfully."}
+        return {
+            "message": "Course offering, enrollments, instructor assignments, timetable slots, lecture sessions, and attendance records deleted successfully."
+        }
 
     except pyodbc.IntegrityError:
         connection.rollback()
         raise HTTPException(
             status_code=409,
-            detail="This course offering is still linked to enrollments, timetable slots, or instructor assignments.",
+            detail="The course offering has linked records that could not be removed. No data was deleted.",
         )
+    except HTTPException:
+        connection.rollback()
+        raise
 
     finally:
         connection.close()
@@ -520,7 +560,58 @@ def delete_course(course_id: int):
     connection = get_connection()
 
     try:
+        connection.autocommit = False
         cursor = connection.cursor()
+        cursor.execute("""
+            SELECT course_id
+            FROM Courses WITH (UPDLOCK, HOLDLOCK)
+            WHERE course_id = ?
+        """, course_id)
+        if cursor.fetchone() is None:
+            raise HTTPException(status_code=404, detail="Course not found.")
+
+        cursor.execute("""
+            DELETE sa
+            FROM StudentAttendance sa
+            INNER JOIN LectureSessions ls ON ls.session_id = sa.session_id
+            INNER JOIN TimetableSlots ts ON ts.slot_id = ls.slot_id
+            INNER JOIN CourseOfferings co ON co.offering_id = ts.offering_id
+            WHERE co.course_id = ?
+        """, course_id)
+
+        cursor.execute("""
+            DELETE ls
+            FROM LectureSessions ls
+            INNER JOIN TimetableSlots ts ON ts.slot_id = ls.slot_id
+            INNER JOIN CourseOfferings co ON co.offering_id = ts.offering_id
+            WHERE co.course_id = ?
+        """, course_id)
+
+        cursor.execute("""
+            DELETE ts
+            FROM TimetableSlots ts
+            INNER JOIN CourseOfferings co ON co.offering_id = ts.offering_id
+            WHERE co.course_id = ?
+        """, course_id)
+
+        cursor.execute("""
+            DELETE io
+            FROM InstructorOfferings io
+            INNER JOIN CourseOfferings co ON co.offering_id = io.offering_id
+            WHERE co.course_id = ?
+        """, course_id)
+
+        cursor.execute("""
+            DELETE e
+            FROM Enrollments e
+            INNER JOIN CourseOfferings co ON co.offering_id = e.offering_id
+            WHERE co.course_id = ?
+        """, course_id)
+
+        cursor.execute("""
+            DELETE FROM CourseOfferings
+            WHERE course_id = ?
+        """, course_id)
 
         cursor.execute(
             """
@@ -529,27 +620,26 @@ def delete_course(course_id: int):
             """,
             course_id
         )
-
-        if cursor.rowcount == 0:
-            raise HTTPException(
-                status_code=404,
-                detail="Course not found."
-            )
-
         connection.commit()
 
         return {
-            "message": "Course deleted successfully."
+            "message": "Course, offerings, enrollments, instructor assignments, timetable slots, lecture sessions, and attendance records deleted successfully."
         }
 
-    except pyodbc.IntegrityError:
+    except HTTPException:
         connection.rollback()
+        raise
 
+    except pyodbc.IntegrityError as error:
+        connection.rollback()
+        if "547" in str(error):
+            raise HTTPException(
+                status_code=409,
+                detail="The course has linked records that could not be removed. No data was deleted.",
+            ) from error
         raise HTTPException(
             status_code=409,
-            detail=(
-                "This course cannot be deleted because it is already associated with course offerings."
-            )
+            detail="Unable to delete course and related records.",
         )
 
     finally:

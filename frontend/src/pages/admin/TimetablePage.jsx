@@ -236,7 +236,7 @@ export default function TimetablePage() {
     setPageError("");
     try {
       await api.delete(`/timetable/slots/${deleteSlot.slot_id}`);
-      setSuccessMessage("Timetable slot removed successfully.");
+      setSuccessMessage("Timetable slot, lecture sessions, and attendance history deleted successfully.");
       setDeleteSlot(null);
       await loadSlots();
     } catch (error) {
@@ -444,7 +444,7 @@ export default function TimetablePage() {
       {deleteSlot && (
         <div className="modal-backdrop"><div className="modal modal--sm" role="alertdialog" aria-modal="true">
           <div className="modal__header"><h2 className="modal__title">Remove Timetable Slot</h2><button type="button" className="btn btn--ghost btn--icon" onClick={() => setDeleteSlot(null)}><X size={18} /></button></div>
-          <div className="modal__body"><p>Remove <strong>{deleteSlot.course_code}</strong> from {days.find((day) => day.value === deleteSlot.day_of_week)?.label} at {deleteSlot.start_time}?</p></div>
+          <div className="modal__body">{pageError && <div className="alert alert--error" role="alert"><div className="alert__body">{pageError}</div></div>}<p>Permanently remove <strong>{deleteSlot.course_code}</strong> from {days.find((day) => day.value === deleteSlot.day_of_week)?.label} at {deleteSlot.start_time}, including its lecture sessions and recorded attendance? This cannot be undone.</p></div>
           <div className="modal__footer"><button type="button" className="btn btn--secondary" onClick={() => setDeleteSlot(null)}>Cancel</button><button type="button" className="btn btn--danger" onClick={confirmDelete} disabled={saving}>{saving ? "Removing..." : "Remove Slot"}</button></div>
         </div></div>
       )}

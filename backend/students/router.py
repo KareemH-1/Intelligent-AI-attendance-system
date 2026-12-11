@@ -463,11 +463,12 @@ def delete_student(student_id: int):
     connection = get_connection()
 
     try:
+        connection.autocommit = False
         cursor = connection.cursor()
 
         cursor.execute("""
             SELECT person_id
-            FROM Students
+            FROM Students WITH (UPDLOCK, HOLDLOCK)
             WHERE student_id = ?
         """, student_id)
 
@@ -482,9 +483,14 @@ def delete_student(student_id: int):
         person_id = row[0]
 
         cursor.execute("""
-            DELETE FROM FaceEmbeddings
-            WHERE person_id = ?
-        """, person_id)
+            DELETE FROM StudentAttendance
+            WHERE student_id = ?
+        """, student_id)
+
+        cursor.execute("""
+            DELETE FROM Enrollments
+            WHERE student_id = ?
+        """, student_id)
 
         cursor.execute("""
             DELETE FROM Students
@@ -492,15 +498,32 @@ def delete_student(student_id: int):
         """, student_id)
 
         cursor.execute("""
-            DELETE FROM People
-            WHERE person_id = ?
-        """, person_id)
+            IF NOT EXISTS (
+                SELECT 1
+                FROM Instructors
+                WHERE person_id = ?
+            )
+            BEGIN
+                DELETE FROM FaceEmbeddings
+                WHERE person_id = ?;
+
+                DELETE FROM UserAccounts
+                WHERE person_id = ?;
+
+                DELETE FROM People
+                WHERE person_id = ?;
+            END
+        """, person_id, person_id, person_id, person_id)
 
         connection.commit()
 
         return {
-            "message": "Student and associated face embeddings deleted successfully."
+            "message": "Student, enrollments, attendance records, and related face data deleted successfully."
         }
+
+    except HTTPException:
+        connection.rollback()
+        raise
 
     except pyodbc.IntegrityError as error:
         connection.rollback()
@@ -509,9 +532,8 @@ def delete_student(student_id: int):
             raise HTTPException(
                 status_code=409,
                 detail=(
-                    "This student cannot be deleted because they have "
-                    "existing enrollments, attendance records, or other "
-                    "linked records."
+                    "The student has linked records that could not be removed. "
+                    "No data was deleted."
                 )
             )
 
@@ -519,10 +541,6 @@ def delete_student(student_id: int):
             status_code=400,
             detail="Unable to delete student."
         )
-
-    except Exception:
-        connection.rollback()
-        raise
 
     finally:
         connection.close()

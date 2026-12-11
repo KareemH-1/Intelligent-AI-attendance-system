@@ -661,6 +661,9 @@ export default function CoursesPage() {
                 {" — "}
                 {deleteCourse.course_name}?
               </p>
+              <p className="text-sm text-muted">
+                This also permanently deletes every semester offering, enrollment, instructor assignment, timetable slot, lecture session, and attendance record for this course.
+              </p>
             </div>
 
             <div className="modal__footer">

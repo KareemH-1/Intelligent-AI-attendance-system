@@ -216,6 +216,87 @@ def update_semester(
         connection.close()
 
 
+@router.delete("/{semester_id}")
+def delete_semester(semester_id: int):
+    connection = get_connection()
+    try:
+        connection.autocommit = False
+        cursor = connection.cursor()
+        cursor.execute("""
+            SELECT semester_id
+            FROM Semesters WITH (UPDLOCK, HOLDLOCK)
+            WHERE semester_id = ?
+        """, semester_id)
+        if cursor.fetchone() is None:
+            raise HTTPException(status_code=404, detail="Semester not found.")
+
+        cursor.execute("""
+            DELETE sa
+            FROM StudentAttendance sa
+            INNER JOIN LectureSessions ls ON ls.session_id = sa.session_id
+            INNER JOIN TimetableSlots ts ON ts.slot_id = ls.slot_id
+            INNER JOIN CourseOfferings co ON co.offering_id = ts.offering_id
+            WHERE co.semester_id = ?
+        """, semester_id)
+
+        cursor.execute("""
+            DELETE ls
+            FROM LectureSessions ls
+            INNER JOIN TimetableSlots ts ON ts.slot_id = ls.slot_id
+            INNER JOIN CourseOfferings co ON co.offering_id = ts.offering_id
+            WHERE co.semester_id = ?
+        """, semester_id)
+
+        cursor.execute("""
+            DELETE ts
+            FROM TimetableSlots ts
+            INNER JOIN CourseOfferings co ON co.offering_id = ts.offering_id
+            WHERE co.semester_id = ?
+        """, semester_id)
+
+        cursor.execute("""
+            DELETE io
+            FROM InstructorOfferings io
+            INNER JOIN CourseOfferings co ON co.offering_id = io.offering_id
+            WHERE co.semester_id = ?
+        """, semester_id)
+
+        cursor.execute("""
+            DELETE e
+            FROM Enrollments e
+            INNER JOIN CourseOfferings co ON co.offering_id = e.offering_id
+            WHERE co.semester_id = ?
+        """, semester_id)
+
+        cursor.execute("""
+            DELETE FROM CourseOfferings
+            WHERE semester_id = ?
+        """, semester_id)
+
+        cursor.execute("""
+            DELETE FROM Semesters
+            WHERE semester_id = ?
+        """, semester_id)
+
+        connection.commit()
+        return {
+            "message": "Semester, course offerings, enrollments, instructor assignments, timetable slots, lecture sessions, and attendance records deleted successfully."
+        }
+    except HTTPException:
+        connection.rollback()
+        raise
+    except pyodbc.IntegrityError as error:
+        connection.rollback()
+        if "547" in str(error):
+            raise HTTPException(
+                status_code=409,
+                detail="The semester has linked records that could not be removed. No data was deleted.",
+            ) from error
+        raise
+    finally:
+        connection.close()
+
+
 @router.patch("/{semester_id}/activate",
               response_model=SemesterActivationResponse)
 def activate_semester(

@@ -158,7 +158,7 @@ export default function SessionHistoryPage() {
                 className="input"
                 type="text"
                 role="searchbox"
-                placeholder="Search course, hall or lecturer..."
+                placeholder="Search course, hall or instructor..."
                 value={search}
                 onChange={(event) => {
                   setSearch(event.target.value);
@@ -193,9 +193,9 @@ export default function SessionHistoryPage() {
                         <th>Date</th>
                         <th>Course</th>
                         <th>Hall</th>
-                        <th>Lecturer</th>
+                        <th>Assigned instructor</th>
                         <th>Attendance</th>
-                        <th>Lecturer</th>
+                        <th>Instructor attendance</th>
                         <th>Status</th>
                         <th>Details</th>
                       </tr>
@@ -223,6 +223,9 @@ export default function SessionHistoryPage() {
                           </td>
                           <td>
                             {session.lecturer_name}
+                            <div className="text-sm text-muted">
+                              {session.instructor_type === "TA" ? "Teaching Assistant" : "Lecturer"}
+                            </div>
                             {session.ta_name && (
                               <div className="text-sm text-muted">
                                 TA: {session.ta_name}
@@ -239,7 +242,7 @@ export default function SessionHistoryPage() {
                             </div>
                           </td>
                           <td>
-                            {session.lecturer_attended ? (
+                            {session.instructor_attended ? (
                               <span className="badge badge--success">
                                 <CheckCircle2 size={12} /> Attended
                               </span>

@@ -59,6 +59,7 @@ export default function SemestersPage() {
     });
 
     const [offeringSemester, setOfferingSemester] = useState(null);
+    const [deleteOffering, setDeleteOffering] = useState(null);
     const [offeringSearch, setOfferingSearch] = useState("");
     const [courseSearch, setCourseSearch] = useState("");
     const [courseResults, setCourseResults] = useState([]);
@@ -69,6 +70,7 @@ export default function SemestersPage() {
     const [formError, setFormError] = useState("");
 
     const [pendingAction, setPendingAction] = useState(null);
+    const [deleteSemester, setDeleteSemester] = useState(null);
 
     async function loadSemesters() {
         setLoading(true);
@@ -264,40 +266,56 @@ export default function SemestersPage() {
     }
 
     async function executePendingAction() {
-    if (!pendingAction) return;
+        if (!pendingAction) return;
 
-    const { type, semester } = pendingAction;
+        const { type, semester } = pendingAction;
+        setSaving(true);
+        setPageError("");
+        setSuccessMessage("");
 
-    setSaving(true);
-    setPageError("");
-    setSuccessMessage("");
+        try {
+            if (type === "confirm-activation") {
+                const response = await api.patch(
+                    `/semesters/${semester.semester_id}/activate`,
+                    { confirm: true }
+                );
+                setSuccessMessage(response.data.message);
+            } else if (type === "deactivate") {
+                const response = await api.patch(
+                    `/semesters/${semester.semester_id}/deactivate`
+                );
+                setSuccessMessage(response.data.message);
+            }
 
-    try {
-        if (type === "confirm-activation") {
-            const response = await api.patch(
-                `/semesters/${semester.semester_id}/activate`,
-                { confirm: true }
-            );
-
-            setSuccessMessage(response.data.message);
-        } else if (type === "deactivate") {
-            const response = await api.patch(
-                `/semesters/${semester.semester_id}/deactivate`
-            );
-
-            setSuccessMessage(response.data.message);
+            setPendingAction(null);
+            await loadSemesters();
+        } catch (error) {
+            setPendingAction(null);
+            setPageError(getErrorMessage(error));
+        } finally {
+            setSaving(false);
         }
-
-        setPendingAction(null);
-        await loadSemesters();
-
-    } catch (error) {
-        setPendingAction(null);
-        setPageError(getErrorMessage(error));
-    } finally {
-        setSaving(false);
     }
-}
+
+    async function confirmDeleteSemester() {
+        if (!deleteSemester) return;
+        setSaving(true);
+        setPageError("");
+        setSuccessMessage("");
+        try {
+            const response = await api.delete(`/semesters/${deleteSemester.semester_id}`);
+            setSuccessMessage(response.data.message);
+            setDeleteSemester(null);
+            if (offeringSemester?.semester_id === deleteSemester.semester_id) {
+                setOfferingSemester(null);
+            }
+            await loadSemesters();
+        } catch (error) {
+            setPageError(getErrorMessage(error));
+        } finally {
+            setSaving(false);
+        }
+    }
 
     function closeConfirmation() {
         if (saving) return;
@@ -385,9 +403,10 @@ export default function SemestersPage() {
 
         try {
             await api.delete(`/courses/offerings/${offering.offering_id}`);
+            setDeleteOffering(null);
             await loadSemesterOfferings(offeringSemester, offeringSearch);
             await searchAvailableCourses();
-            setSuccessMessage("Course offering removed successfully.");
+            setSuccessMessage("Course offering and its related records deleted successfully.");
         } catch (error) {
             setFormError(getErrorMessage(error));
         } finally {
@@ -602,6 +621,15 @@ export default function SemestersPage() {
                                                         <Power size={16} />
                                                     </button>
                                                 )}
+                                                <button
+                                                    type="button"
+                                                    className="btn btn--danger-ghost btn--icon btn--sm"
+                                                    onClick={() => setDeleteSemester(semester)}
+                                                    title="Delete semester and related records"
+                                                    aria-label={`Delete ${semester.semester_name} and related records`}
+                                                >
+                                                    <Trash2 size={16} />
+                                                </button>
                                             </div>
                                         </td>
                                     </tr>
@@ -888,7 +916,7 @@ export default function SemestersPage() {
                                                     <button
                                                         type="button"
                                                         className="btn btn--danger-ghost btn--icon btn--sm"
-                                                        onClick={() => removeCourseOffering(offering)}
+                                                        onClick={() => { setFormError(""); setDeleteOffering(offering); }}
                                                         disabled={saving}
                                                         title="Remove offering"
                                                         aria-label={`Remove ${offering.course_code}`}
@@ -1015,6 +1043,44 @@ export default function SemestersPage() {
                                             ? "Confirm switch"
                                             : "Continue"}
                             </button>
+                        </div>
+                    </section>
+                </div>
+            )}
+
+            {deleteSemester && (
+                <div className="modal-backdrop">
+                    <section className="modal modal--sm" role="alertdialog" aria-modal="true" aria-labelledby="delete-semester-title">
+                        <div className="modal__header">
+                            <h2 className="modal__title" id="delete-semester-title">Delete semester</h2>
+                            <button type="button" className="btn btn--ghost btn--icon" onClick={() => setDeleteSemester(null)} disabled={saving} aria-label="Close dialog"><X size={18} /></button>
+                        </div>
+                        <div className="modal__body">
+                            {pageError && <div className="alert alert--error" role="alert"><div className="alert__body">{pageError}</div></div>}
+                            <p>Permanently delete <strong>{deleteSemester.semester_name}</strong>, all its course offerings, enrollments, instructor assignments, timetable slots, lecture sessions, and attendance history? This cannot be undone.</p>
+                        </div>
+                        <div className="modal__footer">
+                            <button type="button" className="btn btn--secondary" onClick={() => setDeleteSemester(null)} disabled={saving}>Cancel</button>
+                            <button type="button" className="btn btn--danger" onClick={confirmDeleteSemester} disabled={saving}>{saving ? "Deleting..." : "Delete semester"}</button>
+                        </div>
+                    </section>
+                </div>
+            )}
+
+            {deleteOffering && (
+                <div className="modal-backdrop">
+                    <section className="modal modal--sm" role="alertdialog" aria-modal="true" aria-labelledby="delete-offering-title">
+                        <div className="modal__header">
+                            <h2 className="modal__title" id="delete-offering-title">Delete course offering</h2>
+                            <button type="button" className="btn btn--ghost btn--icon" onClick={() => setDeleteOffering(null)} disabled={saving} aria-label="Close dialog"><X size={18} /></button>
+                        </div>
+                        <div className="modal__body">
+                            {formError && <div className="alert alert--error" role="alert"><div className="alert__body">{formError}</div></div>}
+                            <p>Permanently remove <strong>{deleteOffering.course_code}</strong> — {deleteOffering.course_name} from {offeringSemester.semester_name}, including enrollments, instructor assignments, timetable slots, lecture sessions, and attendance history?</p>
+                        </div>
+                        <div className="modal__footer">
+                            <button type="button" className="btn btn--secondary" onClick={() => setDeleteOffering(null)} disabled={saving}>Cancel</button>
+                            <button type="button" className="btn btn--danger" onClick={() => removeCourseOffering(deleteOffering)} disabled={saving}>{saving ? "Deleting..." : "Delete offering"}</button>
                         </div>
                     </section>
                 </div>

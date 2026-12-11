@@ -9,6 +9,7 @@ from jose import jwt
 DEFAULT_INITIAL_PASSWORD = "Admin#123"
 PASSWORD_HASH_ITERATIONS = 100_000
 ACCESS_TOKEN_LIFETIME_SECONDS = 30 * 60
+TERMINAL_TOKEN_LIFETIME_SECONDS = 12 * 60 * 60
 TOKEN_ISSUER = "intelligent-attendance-system"
 
 
@@ -72,3 +73,32 @@ def decode_access_token(token: str) -> dict:
         issuer=TOKEN_ISSUER,
         options={"require": ["sub", "iat", "exp", "iss"]},
     )
+
+
+def create_terminal_access_token(terminal_id: int, hall_id: int) -> str:
+    now = int(time.time())
+    return jwt.encode(
+        {
+            "typ": "hall_terminal",
+            "terminal_id": terminal_id,
+            "hall_id": hall_id,
+            "iat": now,
+            "exp": now + TERMINAL_TOKEN_LIFETIME_SECONDS,
+            "iss": TOKEN_ISSUER,
+        },
+        _get_signing_key(),
+        algorithm="HS256",
+    )
+
+
+def decode_terminal_access_token(token: str) -> dict:
+    claims = jwt.decode(
+        token,
+        _get_signing_key(),
+        algorithms=["HS256"],
+        issuer=TOKEN_ISSUER,
+        options={"require": ["typ", "terminal_id", "hall_id", "iat", "exp", "iss"]},
+    )
+    if claims["typ"] != "hall_terminal":
+        raise jwt.JWTError("Token is not a hall terminal token.")
+    return claims

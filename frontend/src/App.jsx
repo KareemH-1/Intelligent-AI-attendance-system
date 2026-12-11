@@ -14,6 +14,7 @@ import SessionHistoryPage from "./pages/admin/SessionHistoryPage";
 import AccessDeniedPage from "./pages/AccessDeniedPage";
 import ChangePasswordPage from "./pages/ChangePasswordPage";
 import LoginPage from "./pages/LoginPage";
+import TerminalPage from "./pages/TerminalPage";
 
 function HomeRedirect() {
     const { user, loading } = useAuth();
@@ -32,6 +33,7 @@ export default function App() {
                 <Route path="/login" element={<LoginPage />} />
                 <Route path="/change-password" element={<ChangePasswordPage />} />
                 <Route path="/access-denied" element={<AccessDeniedPage />} />
+                <Route path="/terminal" element={<TerminalPage />} />
                 <Route element={<RequireAdmin />}>
                   <Route path="/admin" element={<AdminLayout />}>
                     <Route

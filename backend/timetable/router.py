@@ -118,6 +118,7 @@ def get_session_history(
                 c.course_name,
                 co.section_code,
                 lecturer_person.full_name,
+                lecturer.instructor_type,
                 ta_person.full_name,
                 COUNT(sa.attendance_id),
                 SUM(CASE WHEN sa.attendance_status = 'Present' THEN 1 ELSE 0 END),
@@ -157,6 +158,7 @@ def get_session_history(
                 c.course_name,
                 co.section_code,
                 lecturer_person.full_name,
+                lecturer.instructor_type,
                 ta_person.full_name
             ORDER BY ls.session_date DESC, ls.scheduled_start DESC
             OFFSET ? ROWS
@@ -191,11 +193,13 @@ def get_session_history(
                 "course_name": row[11],
                 "section_code": row[12],
                 "lecturer_name": row[13],
-                "ta_name": row[14],
+                "instructor_type": row[14],
+                "ta_name": row[15],
                 "lecturer_attended": row[4] is not None,
-                "student_attendance_count": row[15] or 0,
-                "present_count": row[16] or 0,
-                "late_count": row[17] or 0,
+                "instructor_attended": row[4] is not None,
+                "student_attendance_count": row[16] or 0,
+                "present_count": row[17] or 0,
+                "late_count": row[18] or 0,
             })
 
         cursor.execute("""
@@ -688,15 +692,49 @@ def update_slot(slot_id: int, slot: TimetableSlotUpdate, semester_id: int = Quer
 def delete_slot(slot_id: int):
     connection = get_connection()
     try:
+        connection.autocommit = False
         cursor = connection.cursor()
         cursor.execute("""
-            UPDATE TimetableSlots
-            SET is_active = 0
-            WHERE slot_id = ? AND is_active = 1
+            SELECT slot_id
+            FROM TimetableSlots WITH (UPDLOCK, HOLDLOCK)
+            WHERE slot_id = ?
         """, slot_id)
-        if cursor.rowcount == 0:
-            raise HTTPException(status_code=404, detail="Active timetable slot not found.")
+        if cursor.fetchone() is None:
+            raise HTTPException(status_code=404, detail="Timetable slot not found.")
+
+        cursor.execute("""
+            DELETE FROM StudentAttendance
+            WHERE session_id IN (
+                SELECT session_id
+                FROM LectureSessions
+                WHERE slot_id = ?
+            )
+        """, slot_id)
+
+        cursor.execute("""
+            DELETE FROM LectureSessions
+            WHERE slot_id = ?
+        """, slot_id)
+
+        cursor.execute("""
+            DELETE FROM TimetableSlots
+            WHERE slot_id = ?
+        """, slot_id)
+
         connection.commit()
-        return {"message": "Timetable slot removed successfully."}
+        return {
+            "message": "Timetable slot, lecture sessions, and attendance records deleted successfully."
+        }
+    except HTTPException:
+        connection.rollback()
+        raise
+    except pyodbc.IntegrityError as error:
+        connection.rollback()
+        if "547" in str(error):
+            raise HTTPException(
+                status_code=409,
+                detail="The timetable slot has linked records that could not be removed. No data was deleted.",
+            ) from error
+        raise
     finally:
         connection.close()

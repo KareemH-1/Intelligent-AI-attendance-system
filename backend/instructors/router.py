@@ -136,6 +136,97 @@ def get_instructor(instructor_id: int):
         connection.close()
 
 
+@router.delete("/{instructor_id}")
+def delete_instructor(instructor_id: int):
+    connection = get_connection()
+    try:
+        connection.autocommit = False
+        cursor = connection.cursor()
+        cursor.execute("""
+            SELECT person_id
+            FROM Instructors WITH (UPDLOCK, HOLDLOCK)
+            WHERE instructor_id = ?
+        """, instructor_id)
+        instructor = cursor.fetchone()
+        if instructor is None:
+            raise HTTPException(status_code=404, detail="Instructor not found.")
+
+        person_id = instructor[0]
+
+        cursor.execute("""
+            DELETE sa
+            FROM StudentAttendance sa
+            INNER JOIN LectureSessions ls ON ls.session_id = sa.session_id
+            LEFT JOIN TimetableSlots ts ON ts.slot_id = ls.slot_id
+            WHERE ls.primary_instructor_id = ?
+               OR ls.ta_instructor_id = ?
+               OR ts.primary_instructor_id = ?
+               OR ts.ta_instructor_id = ?
+        """, instructor_id, instructor_id, instructor_id, instructor_id)
+
+        cursor.execute("""
+            DELETE ls
+            FROM LectureSessions ls
+            LEFT JOIN TimetableSlots ts ON ts.slot_id = ls.slot_id
+            WHERE ls.primary_instructor_id = ?
+               OR ls.ta_instructor_id = ?
+               OR ts.primary_instructor_id = ?
+               OR ts.ta_instructor_id = ?
+        """, instructor_id, instructor_id, instructor_id, instructor_id)
+
+        cursor.execute("""
+            DELETE FROM TimetableSlots
+            WHERE primary_instructor_id = ?
+               OR ta_instructor_id = ?
+        """, instructor_id, instructor_id)
+
+        cursor.execute("""
+            DELETE FROM InstructorOfferings
+            WHERE instructor_id = ?
+        """, instructor_id)
+
+        cursor.execute("""
+            DELETE FROM Instructors
+            WHERE instructor_id = ?
+        """, instructor_id)
+
+        cursor.execute("""
+            IF NOT EXISTS (
+                SELECT 1
+                FROM Students
+                WHERE person_id = ?
+            )
+            BEGIN
+                DELETE FROM FaceEmbeddings
+                WHERE person_id = ?;
+
+                DELETE FROM UserAccounts
+                WHERE person_id = ?;
+
+                DELETE FROM People
+                WHERE person_id = ?;
+            END
+        """, person_id, person_id, person_id, person_id)
+
+        connection.commit()
+        return {
+            "message": "Instructor, assignments, timetable slots, lecture sessions, attendance, and related account data deleted successfully."
+        }
+    except HTTPException:
+        connection.rollback()
+        raise
+    except pyodbc.IntegrityError as error:
+        connection.rollback()
+        if "547" in str(error):
+            raise HTTPException(
+                status_code=409,
+                detail="The instructor has linked records that could not be removed. No data was deleted.",
+            ) from error
+        raise
+    finally:
+        connection.close()
+
+
 @router.post("", status_code=201)
 def create_instructor(instructor: InstructorCreate):
     connection = get_connection()

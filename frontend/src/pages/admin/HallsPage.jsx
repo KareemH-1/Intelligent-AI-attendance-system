@@ -379,7 +379,7 @@ export default function HallsPage() {
       {deleteHall && (
         <div className="modal-backdrop"><div className="modal modal--sm" role="alertdialog" aria-modal="true">
           <div className="modal__header"><h2 className="modal__title">Delete Lecture Hall</h2><button type="button" className="btn btn--ghost btn--icon" onClick={() => setDeleteHall(null)}><X size={18} /></button></div>
-          <div className="modal__body"><p>Delete <strong>{deleteHall.hall_name}</strong> in {deleteHall.building}? This is blocked if the hall is used in schedules or terminals.</p></div>
+          <div className="modal__body">{pageError && <div className="alert alert--error" role="alert"><div className="alert__body">{pageError}</div></div>}<p>Permanently delete <strong>{deleteHall.hall_name}</strong> in {deleteHall.building}, its terminal, timetable slots, lecture sessions, and all related attendance history? This cannot be undone.</p></div>
           <div className="modal__footer"><button type="button" className="btn btn--secondary" onClick={() => setDeleteHall(null)}>Cancel</button><button type="button" className="btn btn--danger" onClick={confirmDelete} disabled={saving}>{saving ? "Deleting..." : "Delete Hall"}</button></div>
         </div></div>
       )}

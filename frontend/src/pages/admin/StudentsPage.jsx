@@ -270,7 +270,7 @@ export default function StudentsPage() {
   };
   const handleDelete = async (student) => {
     const confirmed = window.confirm(
-      `Are you sure you want to delete ${student.full_name}?`,
+      `Permanently delete ${student.full_name}, their course enrollments and recorded attendance, plus face registration when it is not shared with an instructor? This cannot be undone.`,
     );
 
     if (!confirmed) {

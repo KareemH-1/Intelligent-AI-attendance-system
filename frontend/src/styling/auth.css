@@ -6,9 +6,46 @@
   background: var(--bg-subtle);
 }
 
+.auth-page--terminal {
+  place-items: stretch;
+  padding: 0;
+  background:
+    radial-gradient(ellipse at 50% -15%, rgb(44 96 190 / 12%), transparent 48%),
+    var(--bg-subtle);
+}
+
 .auth-card {
   width: min(100%, 28rem);
   padding: var(--space-8);
+}
+
+.auth-page--terminal .auth-card--terminal {
+  width: 100%;
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  padding: clamp(32px, 8vw, 100px);
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+.auth-card--terminal > .auth-card__header,
+.auth-card--terminal > .auth-tabs,
+.auth-card--terminal > .auth-tab-panel:not([hidden]) {
+  width: min(100%, 30rem);
+  margin-right: auto;
+  margin-left: auto;
+}
+
+.auth-card--terminal > .auth-tabs {
+  margin-top: var(--space-2);
+}
+
+.auth-card--terminal > .auth-tab-panel {
+  margin-top: var(--space-6);
 }
 
 .auth-card__header {
@@ -32,12 +69,69 @@
   margin: 0;
 }
 
+.auth-tabs {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-1);
+  padding: var(--space-1);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-lg);
+  background: var(--bg-app);
+}
+
+.auth-tabs__button {
+  min-height: var(--control-height);
+  padding: var(--space-2) var(--space-3);
+  border: 0;
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: var(--text-muted);
+  font: inherit;
+  font-weight: var(--weight-medium);
+  cursor: pointer;
+  transition:
+    background-color var(--duration-fast) var(--ease),
+    color var(--duration-fast) var(--ease),
+    box-shadow var(--duration-fast) var(--ease);
+}
+
+.auth-tabs__button[aria-selected="true"] {
+  background: var(--bg-surface);
+  color: var(--text-strong);
+  box-shadow: var(--shadow-sm);
+}
+
+.auth-tabs__button:hover {
+  color: var(--text-strong);
+}
+
+.auth-tabs__button:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+.auth-tab-panel {
+  margin-top: var(--space-6);
+}
+
+.auth-tab-panel[hidden] {
+  display: none;
+}
+
 @media (max-width: 480px) {
   .auth-page {
     padding: var(--space-4);
   }
 
+  .auth-page--terminal {
+    padding: 0;
+  }
+
   .auth-card {
     padding: var(--space-5);
+  }
+
+  .auth-page--terminal .auth-card--terminal {
+    padding: 28px 20px;
   }
 }
