@@ -2,6 +2,7 @@ import numpy as np
 
 from terminal.router import face_box_payload, get_enrolled_student_embeddings
 from vision_layer.embedding_service import embedding_service
+from vision_layer.engine import FaceEngine
 from terminal.recognition import FaceCapture
 
 
@@ -56,3 +57,12 @@ def test_face_box_payload_includes_source_frame_dimensions():
         "frame_width": 640,
         "frame_height": 480,
     }
+
+
+def test_face_engine_prefers_cuda_and_keeps_cpu_fallback():
+    assert FaceEngine.select_providers(
+        ["CUDAExecutionProvider", "CPUExecutionProvider"]
+    ) == ["CUDAExecutionProvider", "CPUExecutionProvider"]
+    assert FaceEngine.select_providers(
+        ["CPUExecutionProvider"]
+    ) == ["CPUExecutionProvider"]

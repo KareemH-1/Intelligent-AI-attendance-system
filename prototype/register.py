@@ -3,7 +3,7 @@ import cv2
 import json
 import os
 import numpy as np
-from insightface.app import FaceAnalysis
+from face_runtime import create_face_analysis
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 DATABASE_DIR = os.path.join(BASE_DIR, "database")
@@ -152,13 +152,7 @@ for student in students:
         print("Student already registered.")
         exit()
 
-app = FaceAnalysis(
-    name="buffalo_l",
-    allowed_modules=["detection", "recognition"],
-    providers=["CPUExecutionProvider"]
-)
-
-app.prepare(ctx_id=-1, det_size=(320, 320))
+app = create_face_analysis(det_size=(320, 320))
 
 camera = cv2.VideoCapture(0)
 

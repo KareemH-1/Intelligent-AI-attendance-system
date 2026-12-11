@@ -1,0 +1,12 @@
+# Install this instead of requirements.txt on NVIDIA CUDA systems.
+fastapi
+uvicorn[standard]
+pyodbc
+python-dotenv
+pydantic
+python-jose[cryptography]>=3.3,<4
+insightface
+onnxruntime-gpu[cuda,cudnn]
+opencv-python-headless
+numpy
+python-multipart

@@ -1,14 +1,8 @@
 
 import cv2
-from insightface.app import FaceAnalysis
+from face_runtime import create_face_analysis
 
-app = FaceAnalysis(
-    name="buffalo_l",
-    allowed_modules=["detection", "recognition"],
-    providers=["CPUExecutionProvider"]
-)
-
-app.prepare(ctx_id=-1, det_size=(320, 320))
+app = create_face_analysis(det_size=(320, 320))
 
 camera = cv2.VideoCapture(0)
 

@@ -1,3 +1,4 @@
+# CPU runtime; use requirements-gpu.txt on NVIDIA CUDA systems.
 opencv-python
 insightface
 onnxruntime

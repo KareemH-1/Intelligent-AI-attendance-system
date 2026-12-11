@@ -5,7 +5,7 @@ import cv2
 import json
 import numpy as np
 import time
-from insightface.app import FaceAnalysis
+from face_runtime import create_face_analysis
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 DATABASE_PATH = os.path.join(BASE_DIR, "database", "students.json")
@@ -40,13 +40,7 @@ embedding_owners = np.asarray(embedding_owners)
 
 # Load AI models
 
-app = FaceAnalysis(
-    name="buffalo_l",
-    allowed_modules=["detection", "recognition"],
-    providers=["CPUExecutionProvider"]
-)
-
-app.prepare(ctx_id=-1, det_size=(320, 320))
+app = create_face_analysis(det_size=(320, 320))
 
 camera = cv2.VideoCapture(0)
 

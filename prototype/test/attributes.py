@@ -1,17 +1,17 @@
 
-import cv2
+import sys
 import time
-from insightface.app import FaceAnalysis
+from pathlib import Path
 
-app = FaceAnalysis(
-    name="buffalo_l",
+import cv2
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from face_runtime import create_face_analysis
+
+app = create_face_analysis(
+    det_size=(320, 320),
     allowed_modules=["detection", "genderage"],
-    providers=["CPUExecutionProvider"]
-)
-
-app.prepare(
-    ctx_id=-1,
-    det_size=(320, 320)
 )
 
 camera = cv2.VideoCapture(0)
