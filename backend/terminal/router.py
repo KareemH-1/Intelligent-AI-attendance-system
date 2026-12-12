@@ -77,6 +77,7 @@ def session_summary(cursor, session_id: int, hall_id: int) -> dict | None:
                 SELECT COUNT(*)
                 FROM StudentAttendance sa
                 WHERE sa.session_id = ls.session_id
+              AND sa.attendance_status IN ('Present', 'Late')
             )
         FROM LectureSessions ls
         INNER JOIN TimetableSlots ts ON ts.slot_id = ls.slot_id
@@ -1175,14 +1176,18 @@ def record_student_attendance(
 
         cursor.execute(
             """
-            SELECT attendance_id
+            SELECT attendance_id, attendance_status
             FROM StudentAttendance WITH (UPDLOCK, HOLDLOCK)
             WHERE session_id = ? AND student_id = ?
             """,
             session_id,
             matched_student[3],
         )
-        if cursor.fetchone() is not None:
+        existing_attendance = cursor.fetchone()
+        if (
+            existing_attendance is not None
+            and existing_attendance[1] != "Absent"
+        ):
             raise HTTPException(
                 status_code=409,
                 detail="Attendance has already been recorded for this student.",
@@ -1237,21 +1242,42 @@ def record_student_attendance(
         attendance_status = (
             "Late" if local_now > late_cutoff else "Present"
         )
+        if existing_attendance is None:
+            cursor.execute(
+                """
+                INSERT INTO StudentAttendance
+                    (session_id, student_id, check_in_time, attendance_status)
+                OUTPUT INSERTED.attendance_id
+                VALUES (?, ?, ?, ?)
+                """,
+                session_id,
+                matched_student[3],
+                local_now,
+                attendance_status,
+            )
+            attendance_id = cursor.fetchone()[0]
+        else:
+            attendance_id = existing_attendance[0]
+            cursor.execute(
+                """
+                UPDATE StudentAttendance
+                SET check_in_time = ?,
+                    attendance_status = ?,
+                    verification_method = 'FaceRecognition',
+                    recorded_at = SYSDATETIME()
+                WHERE attendance_id = ?
+                """,
+                local_now,
+                attendance_status,
+                attendance_id,
+            )
         cursor.execute(
             """
-            INSERT INTO StudentAttendance
-                (session_id, student_id, check_in_time, attendance_status)
-            OUTPUT INSERTED.attendance_id
-            VALUES (?, ?, ?, ?)
+            SELECT COUNT(*)
+            FROM StudentAttendance
+            WHERE session_id = ?
+              AND attendance_status IN ('Present', 'Late')
             """,
-            session_id,
-            matched_student[3],
-            local_now,
-            attendance_status,
-        )
-        attendance_id = cursor.fetchone()[0]
-        cursor.execute(
-            "SELECT COUNT(*) FROM StudentAttendance WHERE session_id = ?",
             session_id,
         )
         attendance_count = cursor.fetchone()[0]

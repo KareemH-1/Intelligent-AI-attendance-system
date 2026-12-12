@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Navigate, useLocation, useNavigate } from "react-router";
 import useAuth from "../auth/useAuth";
+import { getDashboardPath, getLoginDestination } from "../auth/dashboardPath";
 import terminalApi, { TERMINAL_TOKEN_KEY } from "../services/terminalApi";
 
 function getErrorMessage(error, fallback) {
@@ -30,10 +31,8 @@ export default function LoginPage() {
         if (!user) return;
         if (user.must_change_password) {
             navigate("/change-password", { replace: true });
-        } else if (user.role === "Admin") {
-            navigate("/admin", { replace: true });
         } else {
-            navigate("/access-denied", { replace: true });
+            navigate(getDashboardPath(user.role), { replace: true });
         }
     }, [user, navigate]);
 
@@ -50,10 +49,14 @@ export default function LoginPage() {
             const authenticatedUser = await login(identifier.trim(), password);
             if (authenticatedUser.must_change_password) {
                 navigate("/change-password", { replace: true });
-            } else if (authenticatedUser.role === "Admin") {
-                navigate(location.state?.from?.pathname || "/admin", { replace: true });
             } else {
-                navigate("/access-denied", { replace: true });
+                navigate(
+                    getLoginDestination(
+                        authenticatedUser.role,
+                        location.state?.from?.pathname,
+                    ),
+                    { replace: true },
+                );
             }
         } catch (error) {
             setErrorMessage(

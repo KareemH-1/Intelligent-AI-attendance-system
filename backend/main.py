@@ -13,6 +13,7 @@ from students.router import router as student_router
 from instructors.router import router as instructor_router
 from halls.router import router as hall_router
 from timetable.router import router as timetable_router
+from lecturer.router import router as lecturer_router
 
 from vision_layer.registration_router import router as registration_router
 from auth.dependencies import require_admin
@@ -89,6 +90,7 @@ app.add_middleware(
 
 app.include_router(auth_router, prefix="/api")
 app.include_router(terminal_router, prefix="/api")
+app.include_router(lecturer_router, prefix="/api")
 app.include_router(semester_router, dependencies=[Depends(require_admin)])
 app.include_router(course_router, dependencies=[Depends(require_admin)])
 app.include_router(student_router, prefix="/api", dependencies=[Depends(require_admin)])

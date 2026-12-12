@@ -72,3 +72,17 @@ def require_admin(account: dict = Depends(get_current_account)) -> dict:
             detail="Administrator access is required.",
         )
     return account
+
+
+def require_lecturer_or_ta(account: dict = Depends(get_current_account)) -> dict:
+    if account["must_change_password"]:
+        raise HTTPException(
+            status_code=403,
+            detail="Change your password before continuing.",
+        )
+    if account["role"] not in ("Lecturer", "TA"):
+        raise HTTPException(
+            status_code=403,
+            detail="Lecturer or TA access is required.",
+        )
+    return account

@@ -399,7 +399,10 @@ CREATE TABLE StudentAttendance
     session_id INT NOT NULL,
     student_id INT NOT NULL,
 
-    check_in_time DATETIME2 NOT NULL DEFAULT SYSDATETIME(),
+    check_in_time DATETIME2 NULL DEFAULT SYSDATETIME(),
+
+    recorded_at DATETIME2 NOT NULL
+        CONSTRAINT DF_StudentAttendance_recorded_at DEFAULT SYSDATETIME(),
 
     attendance_status VARCHAR(20) NOT NULL DEFAULT 'Present',
 
@@ -417,7 +420,7 @@ CREATE TABLE StudentAttendance
         UNIQUE (session_id, student_id),
 
     CONSTRAINT CK_StudentAttendance_Status
-        CHECK (attendance_status IN ('Present', 'Late')),
+        CHECK (attendance_status IN ('Present', 'Late', 'Absent')),
 
     CONSTRAINT CK_StudentAttendance_Method
         CHECK (

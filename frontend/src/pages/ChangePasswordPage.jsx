@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Navigate, useNavigate } from "react-router";
 import useAuth from "../auth/useAuth";
 import api from "../services/api";
+import { getDashboardPath } from "../auth/dashboardPath";
 
 function getErrorMessage(error) {
     const detail = error?.response?.data?.detail;
@@ -22,7 +23,7 @@ export default function ChangePasswordPage() {
     }
     if (!user) return <Navigate to="/login" replace />;
     if (!user.must_change_password) {
-        return <Navigate to={user.role === "Admin" ? "/admin" : "/access-denied"} replace />;
+        return <Navigate to={getDashboardPath(user.role)} replace />;
     }
 
     const handleSubmit = async (event) => {
@@ -40,7 +41,7 @@ export default function ChangePasswordPage() {
                 new_password: newPassword,
             });
             completePasswordChange();
-            navigate(user.role === "Admin" ? "/admin" : "/access-denied", { replace: true });
+            navigate(getDashboardPath(user.role), { replace: true });
         } catch (error) {
             setErrorMessage(getErrorMessage(error));
         } finally {

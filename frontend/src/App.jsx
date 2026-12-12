@@ -15,13 +15,18 @@ import AccessDeniedPage from "./pages/AccessDeniedPage";
 import ChangePasswordPage from "./pages/ChangePasswordPage";
 import LoginPage from "./pages/LoginPage";
 import TerminalPage from "./pages/TerminalPage";
+import LecturerLayout from "./components/layout/LecturerLayout";
+import LecturerSchedulePage from "./pages/lecturer/LecturerSchedulePage";
+import LecturerLectureDetailsPage from "./pages/lecturer/LecturerLectureDetailsPage";
+import RequireLecturer from "./auth/RequireLecturer";
+import { getDashboardPath } from "./auth/dashboardPath";
 
 function HomeRedirect() {
     const { user, loading } = useAuth();
     if (loading) return <main className="auth-page"><p>Checking your session...</p></main>;
     if (!user) return <Navigate to="/login" replace />;
     if (user.must_change_password) return <Navigate to="/change-password" replace />;
-    return <Navigate to={user.role === "Admin" ? "/admin" : "/access-denied"} replace />;
+    return <Navigate to={getDashboardPath(user.role)} replace />;
 }
 
 export default function App() {
@@ -34,6 +39,13 @@ export default function App() {
                 <Route path="/change-password" element={<ChangePasswordPage />} />
                 <Route path="/access-denied" element={<AccessDeniedPage />} />
                 <Route path="/terminal" element={<TerminalPage />} />
+                <Route element={<RequireLecturer />}>
+                  <Route path="/lecturer" element={<LecturerLayout />}>
+                    <Route index element={<Navigate to="schedule" replace />} />
+                    <Route path="schedule" element={<LecturerSchedulePage />} />
+                    <Route path="lectures/:slotId" element={<LecturerLectureDetailsPage />} />
+                  </Route>
+                </Route>
                 <Route element={<RequireAdmin />}>
                   <Route path="/admin" element={<AdminLayout />}>
                     <Route

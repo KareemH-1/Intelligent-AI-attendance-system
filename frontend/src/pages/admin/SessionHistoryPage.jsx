@@ -239,6 +239,7 @@ export default function SessionHistoryPage() {
                             </span>
                             <div className="text-sm text-muted">
                               {session.present_count} present · {session.late_count} late
+                              {" · "}{session.absent_count} absent
                             </div>
                           </td>
                           <td>
@@ -339,7 +340,7 @@ export default function SessionHistoryPage() {
                           <td className="mono">{student.university_id}</td>
                           <td>{student.full_name}</td>
                           <td>{student.attendance_status}</td>
-                          <td>{new Date(student.check_in_time).toLocaleString()}</td>
+                          <td>{student.check_in_time ? new Date(student.check_in_time).toLocaleString() : "—"}</td>
                           <td>{student.verification_method}</td>
                         </tr>
                       ))}

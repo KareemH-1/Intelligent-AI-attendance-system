@@ -122,7 +122,8 @@ def get_session_history(
                 ta_person.full_name,
                 COUNT(sa.attendance_id),
                 SUM(CASE WHEN sa.attendance_status = 'Present' THEN 1 ELSE 0 END),
-                SUM(CASE WHEN sa.attendance_status = 'Late' THEN 1 ELSE 0 END)
+                SUM(CASE WHEN sa.attendance_status = 'Late' THEN 1 ELSE 0 END),
+                SUM(CASE WHEN sa.attendance_status = 'Absent' THEN 1 ELSE 0 END)
             FROM LectureSessions ls
             INNER JOIN TimetableSlots ts ON ts.slot_id = ls.slot_id
             INNER JOIN CourseOfferings co ON co.offering_id = ts.offering_id
@@ -200,6 +201,7 @@ def get_session_history(
                 "student_attendance_count": row[16] or 0,
                 "present_count": row[17] or 0,
                 "late_count": row[18] or 0,
+                "absent_count": row[19] or 0,
             })
 
         cursor.execute("""
@@ -258,7 +260,8 @@ def get_session_student_attendance(session_id: int):
                 p.full_name,
                 sa.attendance_status,
                 sa.check_in_time,
-                sa.verification_method
+                sa.verification_method,
+                sa.recorded_at
             FROM StudentAttendance sa
             INNER JOIN Students s ON s.student_id = sa.student_id
             INNER JOIN People p ON p.person_id = s.person_id
@@ -271,8 +274,9 @@ def get_session_student_attendance(session_id: int):
             "university_id": row[1],
             "full_name": row[2],
             "attendance_status": row[3],
-            "check_in_time": row[4].isoformat(),
+            "check_in_time": row[4].isoformat() if row[4] else None,
             "verification_method": row[5],
+            "recorded_at": row[6].isoformat() if row[6] else None,
         } for row in cursor.fetchall()]
     finally:
         connection.close()
