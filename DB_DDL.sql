@@ -1,11 +1,11 @@
 
-IF DB_ID('IntelligentAttendanceDB') IS NULL
+IF DB_ID(N'IntelligentAttendanceDB') IS NULL
 BEGIN
-    CREATE DATABASE IntelligentAttendanceDB;
+    EXEC(N'CREATE DATABASE IntelligentAttendanceDB');
 END;
 GO
 
-USE IntelligentAttendanceDB;
+USE [IntelligentAttendanceDB];
 GO
 
 
@@ -72,34 +72,21 @@ CREATE TABLE FaceEmbeddings
     is_active BIT NOT NULL DEFAULT 1,
     created_at DATETIME2 NOT NULL DEFAULT SYSDATETIME(),
 
+    pose_label VARCHAR(10) NULL,
+    registration_id UNIQUEIDENTIFIER NULL,
+
     CONSTRAINT FK_FaceEmbeddings_People
         FOREIGN KEY (person_id)
         REFERENCES People(person_id),
 
     CONSTRAINT CK_FaceEmbeddings_Dimension
-        CHECK (embedding_dimension > 0)
-);
+        CHECK (embedding_dimension > 0),
 
-USE IntelligentAttendanceDB;
-GO
-
-ALTER TABLE FaceEmbeddings
-ADD
-    pose_label VARCHAR(10) NULL,
-    registration_id UNIQUEIDENTIFIER NULL;
-GO
-
-ALTER TABLE FaceEmbeddings
-ADD CONSTRAINT CK_FaceEmbeddings_Pose
-CHECK (
-    pose_label IS NULL
-    OR pose_label IN (
-        'FRONT',
-        'LEFT',
-        'RIGHT',
-        'UP',
-        'DOWN'
-    )
+    CONSTRAINT CK_FaceEmbeddings_Pose
+        CHECK (
+            pose_label IS NULL
+            OR pose_label IN ('FRONT', 'LEFT', 'RIGHT', 'UP', 'DOWN')
+        )
 );
 GO
 
@@ -240,11 +227,19 @@ CREATE TABLE Roles
 
 -- Initial application roles
 INSERT INTO Roles (role_name, description)
-VALUES
-('Admin', 'System administrator'),
-('Lecturer', 'University lecturer'),
-('TA', 'Teaching assistant'),
-('Student', 'University student');
+SELECT seed.role_name, seed.description
+FROM (VALUES
+    ('Admin', 'System administrator'),
+    ('Lecturer', 'University lecturer'),
+    ('TA', 'Teaching assistant'),
+    ('Student', 'University student')
+) AS seed(role_name, description)
+WHERE NOT EXISTS
+(
+    SELECT 1
+    FROM Roles AS existing
+    WHERE existing.role_name = seed.role_name
+);
 
 
 CREATE TABLE UserAccounts
